@@ -1,0 +1,18 @@
+# Dataset configuration  
+path: dataset  # dataset root dir  
+train: train/images  # train images (relative to 'path')  
+val: valid/images    # val images (relative to 'path')   
+test: test/images    # test images (relative to 'path')  
+  
+# Classes  
+names:  
+  0: hardhat  
+  1: mask  
+  2: no-hardhat  
+  3: no-mask  
+  4: no-safety vest  
+  5: person  
+  6: safety cone  
+  7: safety vest  
+  8: machinery  
+  9: vehicle

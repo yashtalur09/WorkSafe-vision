@@ -1,0 +1,450 @@
+import glob
+import os
+import time
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+import cv2
+import torch
+
+# Fix for PyTorch 2.6+ weights_only default change.
+# YOLO checkpoints saved by Ultralytics require weights_only=False to load.
+# Only do this if you trust the checkpoint file (models/best.pt).
+_original_torch_load = torch.load
+
+
+def _patched_torch_load(*args, **kwargs):
+    kwargs.setdefault("weights_only", False)
+    return _original_torch_load(*args, **kwargs)
+
+
+torch.load = _patched_torch_load
+
+# NOTE: This module intentionally reuses the existing YOLO logic style from
+# backend_api.py (lazy load + ultralytics.YOLO.predict + results folder lookup).
+
+# Lazy load model to avoid startup issues
+_model = None
+_pose_model = None
+
+
+def get_model():
+    """Lazy load YOLO model."""
+    global _model
+    if _model is None:
+        from ultralytics import YOLO
+
+        _model = YOLO("models/best.pt")
+    return _model
+
+
+def get_pose_model():
+    """Lazy load a YOLOv8 pose model for posture/activity detection.
+
+    By default this uses `yolov8n-pose.pt` (CPU-friendly). Ultralytics will try
+    to download it if not present. You can override the model path via env var
+    `VISIONARMOR_POSE_MODEL`.
+    """
+    global _pose_model
+    if _pose_model is None:
+        from ultralytics import YOLO
+
+        pose_path = os.environ.get("VISIONARMOR_POSE_MODEL", "yolov8n-pose.pt")
+        try:
+            _pose_model = YOLO(pose_path)
+        except Exception:
+            _pose_model = None
+    return _pose_model
+
+
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg"}
+ALLOWED_VIDEO_EXTENSIONS = {"mp4", "avi", "mov"}
+
+
+def allowed_file(filename: str, allowed_extensions: set[str]) -> bool:
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in allowed_extensions
+
+
+def process_image_detection(image_path: str) -> Tuple[Optional[str], Optional[Dict[str, int]]]:
+    """Process image and return (processed_image_path, detections)."""
+    try:
+        model = get_model()
+        unique_name = f"predict_{int(time.time() * 1000)}"
+
+        results = model.predict(
+            source=image_path,
+            show=False,
+            save=True,
+            project="runs/detect",
+            name=unique_name,
+            exist_ok=True,
+        )
+
+        time.sleep(1)
+
+        output_folder = os.path.join("runs/detect", unique_name)
+        if not os.path.exists(output_folder):
+            all_folders = glob.glob("runs/detect/predict_*")
+            if all_folders:
+                output_folder = max(all_folders, key=os.path.getmtime)
+            elif results and hasattr(results[0], "save_dir"):
+                output_folder = str(results[0].save_dir)
+
+        image_files = glob.glob(os.path.join(output_folder, "*.jpg"))
+        if not image_files:
+            image_files = glob.glob(os.path.join(output_folder, "*.jpeg"))
+        if not image_files:
+            image_files = glob.glob(os.path.join(output_folder, "*.png"))
+
+        if not image_files:
+            return None, None
+
+        processed_image_path = image_files[0]
+
+        detection_info = {
+            "hardhat": 0,
+            "mask": 0,
+            "no-hardhat": 0,
+            "no-mask": 0,
+            "no-safety vest": 0,
+            "person": 0,
+            "safety cone": 0,
+            "safety vest": 0,
+            "machinery": 0,
+            "vehicle": 0,
+        }
+
+        if results and len(results) > 0 and results[0].boxes is not None:
+            boxes = results[0].boxes
+            if boxes.cls is not None:
+                detected_classes = [results[0].names[int(cls)].lower() for cls in boxes.cls.cpu().numpy()]
+                for cls_name in detected_classes:
+                    if cls_name in detection_info:
+                        detection_info[cls_name] += 1
+
+        return processed_image_path, detection_info
+
+    except Exception:
+        return None, None
+
+
+def process_video_detection(video_path: str) -> Optional[str]:
+    """Process video and return processed video file path."""
+    try:
+        model = get_model()
+        unique_name = f"predict_{int(time.time() * 1000)}"
+
+        results = model.predict(
+            source=video_path,
+            show=False,
+            save=True,
+            stream=True,
+            project="runs/detect",
+            name=unique_name,
+            exist_ok=True,
+        )
+
+        # Exhaust generator to ensure processing completes while keeping memory bounded.
+        for _ in results:
+            pass
+
+        time.sleep(3)
+
+        output_folder = os.path.join("runs/detect", unique_name)
+        if not os.path.exists(output_folder):
+            all_folders = glob.glob("runs/detect/predict_*")
+            if all_folders:
+                output_folder = max(all_folders, key=os.path.getmtime)
+
+        video_files = glob.glob(os.path.join(output_folder, "*.mp4"))
+        if not video_files:
+            video_files = glob.glob(os.path.join(output_folder, "*.avi"))
+        if not video_files:
+            return None
+
+        return video_files[0]
+
+    except Exception:
+        return None
+
+
+def annotate_frame_bgr(frame_bgr):
+    """Run PPE + posture analysis and return an annotated frame plus summary.
+
+    Returns:
+      annotated_bgr: frame with YOLO boxes + posture label overlays
+      overall: one of {"Safe","Warning","Critical"}
+      workers: list[dict] with per-worker posture + missing PPE
+      meta: dict with model-support info
+    """
+    analysis = analyze_frame_bgr(frame_bgr)
+    return analysis["annotated_bgr"], analysis["overall"], analysis["workers"], analysis["meta"]
+
+
+@dataclass
+class Det:
+    label: str
+    conf: float
+    xyxy: Tuple[float, float, float, float]
+
+
+def _xyxy_iou(a: Tuple[float, float, float, float], b: Tuple[float, float, float, float]) -> float:
+    ax1, ay1, ax2, ay2 = a
+    bx1, by1, bx2, by2 = b
+    ix1 = max(ax1, bx1)
+    iy1 = max(ay1, by1)
+    ix2 = min(ax2, bx2)
+    iy2 = min(ay2, by2)
+    iw = max(0.0, ix2 - ix1)
+    ih = max(0.0, iy2 - iy1)
+    inter = iw * ih
+    if inter <= 0:
+        return 0.0
+    a_area = max(0.0, (ax2 - ax1)) * max(0.0, (ay2 - ay1))
+    b_area = max(0.0, (bx2 - bx1)) * max(0.0, (by2 - by1))
+    denom = a_area + b_area - inter
+    return float(inter / denom) if denom > 0 else 0.0
+
+
+def _center_in(person: Tuple[float, float, float, float], box: Tuple[float, float, float, float]) -> bool:
+    px1, py1, px2, py2 = person
+    x1, y1, x2, y2 = box
+    cx = (x1 + x2) / 2.0
+    cy = (y1 + y2) / 2.0
+    return (px1 <= cx <= px2) and (py1 <= cy <= py2)
+
+
+def _extract_dets(result: Any) -> List[Det]:
+    dets: List[Det] = []
+    boxes = getattr(result, "boxes", None)
+    names = getattr(result, "names", {})
+    if boxes is None or boxes.cls is None or boxes.xyxy is None:
+        return dets
+
+    cls_arr = boxes.cls.cpu().numpy()
+    conf_arr = boxes.conf.cpu().numpy() if boxes.conf is not None else None
+    xyxy_arr = boxes.xyxy.cpu().numpy()
+    for i in range(len(cls_arr)):
+        cls_id = int(cls_arr[i])
+        label = str(names.get(cls_id, cls_id)).lower()
+        conf = float(conf_arr[i]) if conf_arr is not None else 0.0
+        x1, y1, x2, y2 = [float(v) for v in xyxy_arr[i]]
+        dets.append(Det(label=label, conf=conf, xyxy=(x1, y1, x2, y2)))
+    return dets
+
+
+def analyze_frame_bgr(frame_bgr) -> Dict[str, Any]:
+    """Analyze a single BGR frame for PPE + posture and produce overlays."""
+    from .posture import classify_posture
+    from .utils.ppe_rules import DEFAULT_PPE_POLICY, normalize_label, supported_policy
+    from .utils.posture_rules import posture_severity
+
+    ppe_model = get_model()
+    ppe_results = ppe_model.predict(source=frame_bgr, show=False, save=False, verbose=False)
+    ppe_result0 = ppe_results[0]
+    # Draw our own color-coded boxes/labels for PPE compliance.
+    annotated_bgr = frame_bgr.copy()
+
+    model_names = {normalize_label(str(n).lower()) for n in getattr(ppe_result0, "names", {}).values()}
+    policy = supported_policy(model_names, DEFAULT_PPE_POLICY)
+
+    dets = _extract_dets(ppe_result0)
+
+    def _color_for(label: str) -> Tuple[int, int, int]:
+        l = label.lower()
+        if l.startswith("no-"):
+            return (60, 60, 255)  # red-ish (BGR)
+        norm = normalize_label(l)
+        if norm == "person":
+            return (250, 180, 80)  # accent
+        if norm in {"hardhat", "mask", "safety vest", "gloves", "boots", "goggles", "harness", "ear protection"}:
+            return (80, 200, 120)  # green-ish
+        return (200, 200, 200)  # neutral
+
+    for d in dets:
+        x1, y1, x2, y2 = d.xyxy
+        c = _color_for(d.label)
+        cv2.rectangle(annotated_bgr, (int(x1), int(y1)), (int(x2), int(y2)), c, 2)
+        txt = f"{d.label} {d.conf:.2f}" if d.conf else d.label
+        cv2.putText(
+            annotated_bgr,
+            txt,
+            (int(x1), max(0, int(y1) - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            c,
+            2,
+            cv2.LINE_AA,
+        )
+
+    persons = [d for d in dets if normalize_label(d.label) == "person"]
+    ppe_items = [d for d in dets if normalize_label(d.label) != "person"]
+
+    # Posture detections via pose model
+    pose_model = get_pose_model()
+    pose_matches: List[Tuple[Tuple[float, float, float, float], Any]] = []
+    pose_available = pose_model is not None
+    if pose_model is not None:
+        try:
+            pose_results = pose_model.predict(source=frame_bgr, show=False, save=False, verbose=False)
+            pose_r0 = pose_results[0]
+            pose_boxes = getattr(pose_r0, "boxes", None)
+            pose_kpts = getattr(pose_r0, "keypoints", None)
+            if pose_boxes is not None and pose_boxes.xyxy is not None and pose_kpts is not None:
+                pose_xyxy = pose_boxes.xyxy.cpu().numpy()
+                pose_xy = pose_kpts.xy.cpu().numpy()  # (N,17,2)
+                for i in range(len(pose_xyxy)):
+                    x1, y1, x2, y2 = [float(v) for v in pose_xyxy[i]]
+                    pose_matches.append(((x1, y1, x2, y2), pose_xy[i]))
+        except Exception:
+            pose_available = False
+
+    no_to_required = {
+        "no-hardhat": "hardhat",
+        "no-mask": "mask",
+        "no-safety vest": "safety vest",
+    }
+
+    workers: List[Dict[str, Any]] = []
+    overall = "Safe"
+
+    for idx, person in enumerate(persons, start=1):
+        px1, py1, px2, py2 = person.xyxy
+        present: set[str] = set()
+        missing: set[str] = set(policy.required)
+        missing_by_no: set[str] = set()
+
+        # Assign PPE boxes to this person
+        for item in ppe_items:
+            if not _center_in(person.xyxy, item.xyxy):
+                continue
+            norm = normalize_label(item.label)
+            if norm in no_to_required:
+                missing_by_no.add(no_to_required[norm])
+            else:
+                present.add(norm)
+
+        # Missing PPE = required - present, but no-* overrides to missing
+        missing = set([m for m in missing if m not in present])
+        missing |= missing_by_no
+
+        posture_label = "Unknown"
+        posture_sev = "safe"
+        if pose_available and pose_matches:
+            # Match closest pose bbox by IoU
+            best_iou = 0.0
+            best_kps = None
+            for pose_box, kps_xy in pose_matches:
+                iou = _xyxy_iou(person.xyxy, pose_box)
+                if iou > best_iou:
+                    best_iou = iou
+                    best_kps = kps_xy
+            if best_kps is not None and best_iou > 0.05:
+                posture_label = classify_posture(best_kps, 
+                                                person_xyxy=_np_xyxy(person.xyxy))
+                posture_sev = posture_severity(posture_label)
+        elif not pose_available:
+            posture_label = "Unavailable"
+            posture_sev = "warning"
+
+        # Combine PPE + posture to severity
+        worker_level = "Safe"
+        if posture_sev == "critical":
+            worker_level = "Critical"
+        elif missing:
+            worker_level = "Warning"
+        elif posture_sev == "warning":
+            worker_level = "Warning"
+
+        # Escalate overall
+        if worker_level == "Critical":
+            overall = "Critical"
+        elif worker_level == "Warning" and overall != "Critical":
+            overall = "Warning"
+
+        # Draw posture label near worker
+        label_color = (34, 197, 94)  # green-ish in BGR-ish range is fine for OpenCV
+        if worker_level == "Warning":
+            label_color = (250, 204, 21)  # amber
+        if worker_level == "Critical":
+            label_color = (239, 68, 68)  # red
+
+        text = f"W{idx}: {posture_label} | {worker_level}"
+        org = (int(px1), max(0, int(py1) - 8))
+        cv2.putText(annotated_bgr, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.55, label_color, 2, cv2.LINE_AA)
+
+        workers.append(
+            {
+                "id": idx,
+                "bbox": [px1, py1, px2, py2],
+                "present": sorted([p for p in present if p in set(policy.required) or p in set(policy.optional)]),
+                "missing": sorted(list(missing)),
+                "posture": posture_label,
+                "status": worker_level,
+            }
+        )
+
+    meta = {
+        "supported_required_ppe": list(policy.required),
+        "supported_optional_ppe": list(policy.optional),
+        "pose_available": bool(pose_available),
+    }
+
+    return {
+        "annotated_bgr": annotated_bgr,
+        "overall": overall,
+        "workers": workers,
+        "meta": meta,
+    }
+
+
+def _np_xyxy(xyxy: Tuple[float, float, float, float]):
+    import numpy as np
+
+    return np.array([xyxy[0], xyxy[1], xyxy[2], xyxy[3]], dtype=float)
+
+
+def analyze_image_path(image_path: str) -> Dict[str, Any]:
+    img = cv2.imread(image_path)
+    if img is None:
+        return {"overall": "Warning", "workers": [], "meta": {"pose_available": False}, "annotated_bgr": None}
+    return analyze_frame_bgr(img)
+
+
+def analyze_video_first_frame(video_path: str) -> Dict[str, Any]:
+    cap = cv2.VideoCapture(video_path)
+    try:
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            return {"overall": "Warning", "workers": [], "meta": {"pose_available": False}, "annotated_bgr": None}
+        return analyze_frame_bgr(frame)
+    finally:
+        cap.release()
+
+
+def convert_to_browser_mp4(input_path: str, output_path: str) -> bool:
+    """Convert a video to H.264/AAC MP4 for browser playback. Returns True if created."""
+    import subprocess
+
+    try:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                input_path,
+                "-vcodec",
+                "libx264",
+                "-acodec",
+                "aac",
+                "-movflags",
+                "+faststart",
+                output_path,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return os.path.exists(output_path)
+    except Exception:
+        return False

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WorkSafe Vision</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ static_version }}" />
+  <script defer src="{{ url_for('plotly_js') }}"></script>
+  <script defer src="{{ url_for('static', filename='js/main.js') }}?v={{ static_version }}"></script>
+  <script defer src="{{ url_for('static', filename='js/charts.js') }}?v={{ static_version }}"></script>
+  <script defer src="{{ url_for('static', filename='js/risk_timeline.js') }}?v={{ static_version }}"></script>
+</head>
+<body>
+  <header class="nav">
+    <div class="nav__inner">
+      <div class="brand">
+        <div class="brand__title">WorkSafe Vision</div>
+        <div class="brand__subtitle">AI-Powered PPE Compliance Monitoring</div>
+      </div>
+      <nav class="tabs">
+        <a class="tab{% if request.path.startswith('/image') %} tab--active{% endif %}" href="{{ url_for('image_page') }}">Image Detection</a>
+        <a class="tab{% if request.path.startswith('/video') %} tab--active{% endif %}" href="{{ url_for('video_page') }}">Video Detection</a>
+        <a class="tab{% if request.path.startswith('/live') %} tab--active{% endif %}" href="{{ url_for('live_page') }}">Live Detection</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}
+        <div class="toast">
+          {% for msg in messages %}
+            <div class="toast__item">{{ msg }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

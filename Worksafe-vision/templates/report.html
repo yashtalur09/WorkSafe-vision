@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ project_title }} — Safety Report</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin: 24px; color: #0b1225; }
+    .header { display:flex; justify-content:space-between; align-items:flex-end; border-bottom: 2px solid #e5e7eb; padding-bottom: 10px; }
+    h1 { margin: 0; font-size: 20px; }
+    .meta { color: #374151; font-size: 12px; }
+    .pill { display:inline-block; padding:6px 10px; border-radius: 999px; font-size: 12px; border:1px solid #e5e7eb; }
+    .pill.safe { background:#dcfce7; border-color:#86efac; }
+    .pill.warn { background:#dbeafe; border-color:#93c5fd; }
+    .pill.crit { background:#fee2e2; border-color:#fca5a5; }
+
+    .section { margin-top: 16px; }
+    .section h2 { font-size: 14px; margin: 0 0 8px; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .card { border:1px solid #e5e7eb; border-radius: 14px; padding: 12px; background: #fff; }
+
+    table { width:100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border-bottom:1px solid #e5e7eb; padding: 8px; text-align:left; vertical-align: top; }
+    th { background:#f9fafb; }
+
+    .muted { color:#4b5563; font-size: 12px; }
+    .list { margin: 8px 0 0; padding-left: 16px; }
+    .kpi { display:flex; gap:10px; align-items:center; }
+    .kpi .big { font-size: 22px; font-weight: 700; }
+    .bar { height: 10px; border-radius: 999px; background: #e5e7eb; overflow:hidden; }
+    .bar > div { height: 100%; background: #60a5fa; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>{{ project_title }} — Safety Report</h1>
+      <div class="meta">Generated: {{ generated_at }}</div>
+    </div>
+    <div>
+      {% set st = overall_status %}
+      <span class="pill {% if st=='Critical' %}crit{% elif st=='Warning' %}warn{% else %}safe{% endif %}">Overall: {{ st }}</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>AI Safety Summary</h2>
+    <div class="card">
+      {% if incident_explanation %}
+        {{ incident_explanation }}
+      {% else %}
+        <span class="muted">No explanation available (Safe state or explainer disabled).</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Charts</h2>
+    <div class="grid">
+      <div class="card" style="grid-column: 1 / -1;">
+        <div class="muted">Risk Escalation Timeline</div>
+        {{ risk_timeline_svg | safe }}
+        {% if risk_timeline_summary and risk_timeline_summary.text %}
+          <div class="muted" style="margin-top:6px;">{{ risk_timeline_summary.text }}</div>
+        {% endif %}
+      </div>
+      <div class="card">
+        <div class="muted">Risk distribution (workers)</div>
+        {{ risk_svg | safe }}
+      </div>
+      <div class="card">
+        <div class="muted">Missing PPE breakdown</div>
+        {{ ppe_svg | safe }}
+      </div>
+      <div class="card" style="grid-column: 1 / -1;">
+        <div class="muted">Posture analysis</div>
+        {{ posture_svg | safe }}
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Derived Metrics</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="muted">Injury risk estimation</div>
+        <div class="kpi">
+          <div class="big">{{ injury_risk.score }}%</div>
+          <div class="muted">{{ injury_risk.level }}</div>
+        </div>
+        <div class="bar" style="margin-top:8px;"><div style="width: {{ injury_risk.score }}%"></div></div>
+        {% if injury_risk.reasons %}
+          <ul class="list">
+            {% for r in injury_risk.reasons %}
+              <li>{{ r }}</li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+      <div class="card">
+        <div class="muted">Work activity insight</div>
+        <div class="kpi"><div class="big">{{ work_activity.active_pct }}%</div><div class="muted">Active</div></div>
+        <div class="kpi" style="margin-top:6px;"><div class="big">{{ work_activity.low_pct }}%</div><div class="muted">Low/Idle</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Per-worker table</h2>
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>Worker ID</th>
+            <th>Posture</th>
+            <th>Missing PPE</th>
+            <th>Severity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for w in workers %}
+            <tr>
+              <td>{{ w.worker_id }}</td>
+              <td>{{ w.posture }}</td>
+              <td>{% if w.missing_ppe and w.missing_ppe|length %}{{ w.missing_ppe|join(', ') }}{% else %}None{% endif %}</td>
+              <td>{{ w.severity }}</td>
+            </tr>
+          {% endfor %}
+          {% if not workers or workers|length == 0 %}
+            <tr><td colspan="4" class="muted">No workers detected.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Recommended actions</h2>
+    <div class="card">
+      <ul class="list">
+        {% for a in recommended_actions %}
+          <li>{{ a }}</li>
+        {% endfor %}
+        {% if not recommended_actions or recommended_actions|length == 0 %}
+          <li class="muted">No actions available.</li>
+        {% endif %}
+      </ul>
+    </div>
+  </div>
+</body>
+</html>

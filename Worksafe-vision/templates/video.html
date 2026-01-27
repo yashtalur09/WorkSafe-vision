@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="grid">
+  <div class="card">
+    <h1 class="card__title">Video PPE Detection</h1>
+    <p class="card__subtitle">Upload a video to detect PPE across frames.</p>
+
+    <form id="videoForm" class="form" action="{{ url_for('detect_video') }}" method="post" enctype="multipart/form-data">
+      <label class="field">
+        <span class="field__label">Video file (MP4/AVI/MOV)</span>
+        <input class="field__input" type="file" name="video" accept="video/*" required />
+      </label>
+      <button class="btn" type="submit">Run Detection</button>
+      <div id="loader" class="loader" hidden>Processing video…</div>
+    </form>
+
+    {% if analytics %}
+      <div class="summary" style="margin-top:14px;">
+        <h3 class="summary__title">Safety Analytics Dashboard (snapshot)</h3>
+        <div class="charts">
+          <div class="chart card--inner">
+            <div class="chart__title">Risk Distribution</div>
+            <div id="video-analytics-risk" class="va-plot" style="height:240px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">PPE Violation Breakdown</div>
+            <div id="video-analytics-ppe" class="va-plot" style="height:240px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">Posture Risk Analysis</div>
+            <div id="video-analytics-posture" class="va-plot" style="height:260px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">Injury Risk Estimation (Derived)</div>
+            <div id="video-analytics-injury" class="va-plot" style="height:240px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">Work Activity Insight (Derived)</div>
+            <div id="video-analytics-activity" class="va-plot" style="height:240px;"></div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:12px;">
+          {% if report_token %}
+            <a class="btn" href="{{ url_for('download_report_pdf', token=report_token) }}">Download Report (PDF)</a>
+          {% endif %}
+        </div>
+
+        <script>
+          window.__VISIONARMOR_ANALYTICS_PREFIX__ = "video-analytics";
+          window.__VISIONARMOR_ANALYTICS__ = {{ analytics | tojson }};
+        </script>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card__title">Results</h2>
+    {% if result_url %}
+      {% if status %}
+        <div class="pill {% if status == 'Critical' %}pill--danger{% elif status == 'Warning' %}pill--warn{% else %}pill--ok{% endif %}">Status (snapshot): {{ status }}</div>
+      {% endif %}
+
+      {% if status in ['Warning','Critical'] %}
+        <div class="alert {% if status == 'Critical' %}alert--danger{% else %}alert--warn{% endif %}" style="margin-top:12px;">
+          {% if incident_explanation %}
+            {{ incident_explanation }}
+          {% else %}
+            AI incident explainer is not configured.
+          {% endif %}
+        </div>
+
+        <div class="row" style="margin-top:12px; gap:10px; align-items:center;">
+          {% if voice_token %}
+            <button id="playVoiceBtn" class="btn btn--ghost" type="button">🔊 Play Voice Instruction</button>
+            <label class="field" style="margin:0;">
+              <span class="field__label">Language</span>
+              <select id="voiceLang" class="field__input" style="max-width:160px;">
+                <option value="en" {% if default_voice_lang == 'en' %}selected{% endif %}>English</option>
+                <option value="hi" {% if default_voice_lang == 'hi' %}selected{% endif %}>Hindi</option>
+              </select>
+            </label>
+            <audio id="voiceAudio" {% if status == 'Critical' %}autoplay{% endif %} controls>
+              <source src="/voice/instruction?token={{ voice_token }}&lang={{ default_voice_lang }}" type="audio/wav" />
+            </audio>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      <div class="media">
+        <video class="media__video" controls playsinline src="{{ result_url }}"></video>
+      </div>
+      {% if download_url %}
+        <a class="btn btn--ghost" href="{{ download_url }}" download>Download Processed Video</a>
+      {% endif %}
+
+      {% if workers and workers|length > 0 %}
+        <div class="summary" style="margin-top:14px;">
+          <h3 class="summary__title">Per-Worker Snapshot (first frame)</h3>
+          <div class="workers">
+            {% for w in workers %}
+              <div class="worker">
+                <div class="worker__top">
+                  <div class="worker__title">Worker {{ w.id }}</div>
+                  <div class="badge {% if w.status == 'Critical' %}badge--danger{% elif w.status == 'Warning' %}badge--warn{% else %}badge--ok{% endif %}">{{ w.status }}</div>
+                </div>
+                <div class="worker__row"><span class="muted">Posture</span><span>{{ w.posture }}</span></div>
+                <div class="worker__row"><span class="muted">Missing PPE</span><span>{% if w.missing and w.missing|length>0 %}{{ w.missing|join(', ') }}{% else %}None{% endif %}</span></div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+
+      {% if report_token %}
+        <div class="summary" style="margin-top:14px;">
+          <h3 class="summary__title">Risk Escalation Timeline</h3>
+          <div id="riskTimeline" class="va-plot" data-mode="video" data-token="{{ report_token }}" style="height:260px;"></div>
+          <div id="riskTimelineSummary" class="muted" style="margin-top:6px;"></div>
+        </div>
+      {% endif %}
+
+    {% else %}
+      <p class="muted">Run detection to see the processed video and download option.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

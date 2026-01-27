@@ -1,0 +1,139 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="grid">
+  <div class="card">
+    <h1 class="card__title">Image PPE Detection</h1>
+    <p class="card__subtitle">Upload an image to detect PPE and violations.</p>
+
+    <form class="form" action="{{ url_for('detect_image') }}" method="post" enctype="multipart/form-data">
+      <label class="field">
+        <span class="field__label">Image file (JPG/PNG/JPEG)</span>
+        <input class="field__input" type="file" name="image" accept="image/*" required />
+      </label>
+      <button class="btn" type="submit">Run Detection</button>
+    </form>
+
+    {% if analytics %}
+      <div class="summary" style="margin-top:14px;">
+        <h3 class="summary__title">Safety Analytics Dashboard</h3>
+        <div class="charts">
+          <div class="chart card--inner">
+            <div class="chart__title">Risk Distribution</div>
+            <div id="image-analytics-risk" class="va-plot" style="height:240px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">PPE Violation Breakdown</div>
+            <div id="image-analytics-ppe" class="va-plot" style="height:240px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">Posture Risk Analysis</div>
+            <div id="image-analytics-posture" class="va-plot" style="height:260px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">Injury Risk Estimation (Derived)</div>
+            <div id="image-analytics-injury" class="va-plot" style="height:240px;"></div>
+          </div>
+          <div class="chart card--inner">
+            <div class="chart__title">Work Activity Insight (Derived)</div>
+            <div id="image-analytics-activity" class="va-plot" style="height:240px;"></div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:12px;">
+          {% if report_token %}
+            <a class="btn" href="{{ url_for('download_report_pdf', token=report_token) }}">Download Report (PDF)</a>
+          {% endif %}
+        </div>
+
+        <script>
+          window.__VISIONARMOR_ANALYTICS_PREFIX__ = "image-analytics";
+          window.__VISIONARMOR_ANALYTICS__ = {{ analytics | tojson }};
+        </script>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card__title">Results</h2>
+    {% if result_url %}
+      <div class="pill {% if status == 'Critical' %}pill--danger{% elif status == 'Warning' %}pill--warn{% else %}pill--ok{% endif %}">Status: {{ status }}</div>
+
+      {% if status in ['Warning','Critical'] %}
+        <div class="alert {% if status == 'Critical' %}alert--danger{% else %}alert--warn{% endif %}" style="margin-top:12px;">
+          {% if incident_explanation %}
+            {{ incident_explanation }}
+          {% else %}
+            AI incident explainer is not configured.
+          {% endif %}
+        </div>
+
+        <div class="row" style="margin-top:12px; gap:10px; align-items:center;">
+          {% if voice_token %}
+            <button id="playVoiceBtn" class="btn btn--ghost" type="button">🔊 Play Voice Instruction</button>
+            <label class="field" style="margin:0;">
+              <span class="field__label">Language</span>
+              <select id="voiceLang" class="field__input" style="max-width:160px;">
+                <option value="en" {% if default_voice_lang == 'en' %}selected{% endif %}>English</option>
+                <option value="hi" {% if default_voice_lang == 'hi' %}selected{% endif %}>Hindi</option>
+              </select>
+            </label>
+            <audio id="voiceAudio" {% if status == 'Critical' %}autoplay{% endif %} controls>
+              <source src="/voice/instruction?token={{ voice_token }}&lang={{ default_voice_lang }}" type="audio/wav" />
+            </audio>
+          {% endif %}
+        </div>
+      {% endif %}
+
+      <div class="media">
+        <img class="media__img" src="{{ result_url }}" alt="Processed result" />
+      </div>
+
+      <div class="summary">
+        <h3 class="summary__title">Per-Worker Summary</h3>
+
+        {% if meta and meta.pose_available is defined and not meta.pose_available %}
+          <div class="alert alert--danger"><strong>Posture model unavailable.</strong> Place/download a pose model (default: <code>yolov8n-pose.pt</code>) or set <code>VISIONARMOR_POSE_MODEL</code>.</div>
+        {% endif %}
+
+        {% if workers and workers|length > 0 %}
+          <div class="workers">
+            {% for w in workers %}
+              <div class="worker">
+                <div class="worker__top">
+                  <div class="worker__title">Worker {{ w.id }}</div>
+                  <div class="badge {% if w.status == 'Critical' %}badge--danger{% elif w.status == 'Warning' %}badge--warn{% else %}badge--ok{% endif %}">{{ w.status }}</div>
+                </div>
+                <div class="worker__row"><span class="muted">Posture</span><span>{{ w.posture }}</span></div>
+                <div class="worker__row"><span class="muted">Missing PPE</span><span>{% if w.missing and w.missing|length>0 %}{{ w.missing|join(', ') }}{% else %}None{% endif %}</span></div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="muted">No workers detected in this image.</p>
+        {% endif %}
+
+        {% if report_token %}
+          <h3 class="summary__title" style="margin-top:14px;">Risk Escalation Timeline</h3>
+          <div id="riskTimeline" class="va-plot" data-mode="image" data-token="{{ report_token }}" style="height:260px;"></div>
+          <div id="riskTimelineSummary" class="muted" style="margin-top:6px;"></div>
+        {% endif %}
+
+        <h3 class="summary__title" style="margin-top:14px;">Raw Detection Counts</h3>
+        <div class="summary__grid">
+          {% for k, v in (detections or {}).items() %}
+            {% if v and v > 0 %}
+              <div class="stat">
+                <div class="stat__k">{{ k }}</div>
+                <div class="stat__v">{{ v }}</div>
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+
+      </div>
+    {% else %}
+      <p class="muted">Run detection to see the annotated output and summary.</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
