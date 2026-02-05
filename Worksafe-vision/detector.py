@@ -68,27 +68,47 @@ def allowed_file(filename: str, allowed_extensions: set[str]) -> bool:
 def process_image_detection(image_path: str) -> Tuple[Optional[str], Optional[Dict[str, int]]]:
     """Process image and return (processed_image_path, detections)."""
     try:
+        print(f"\n{'='*60}")
+        print(f"IMAGE DETECTION START: {image_path}")
+        print(f"{'='*60}")
+        
         model = get_model()
         unique_name = f"predict_{int(time.time() * 1000)}"
+        
+        # Get absolute path to project root
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        parent_dir = os.path.dirname(base_dir)
+        runs_dir = os.path.join(parent_dir, "runs", "detect")
+        os.makedirs(runs_dir, exist_ok=True)
+        
+        print(f"Output directory: {runs_dir}")
+        print(f"Prediction folder: {unique_name}")
 
         results = model.predict(
             source=image_path,
             show=False,
             save=True,
-            project="runs/detect",
+            project=runs_dir,
             name=unique_name,
             exist_ok=True,
         )
 
         time.sleep(1)
 
-        output_folder = os.path.join("runs/detect", unique_name)
+        output_folder = os.path.join(runs_dir, unique_name)
         if not os.path.exists(output_folder):
-            all_folders = glob.glob("runs/detect/predict_*")
+            print(f"WARNING: Output folder not found: {output_folder}")
+            all_folders = glob.glob(os.path.join(runs_dir, "predict_*"))
             if all_folders:
                 output_folder = max(all_folders, key=os.path.getmtime)
+                print(f"Using latest folder: {output_folder}")
             elif results and hasattr(results[0], "save_dir"):
                 output_folder = str(results[0].save_dir)
+                print(f"Using save_dir from results: {output_folder}")
+
+        if not os.path.exists(output_folder):
+            print(f"ERROR: Output folder still doesn't exist: {output_folder}")
+            return None, None
 
         image_files = glob.glob(os.path.join(output_folder, "*.jpg"))
         if not image_files:
@@ -97,9 +117,12 @@ def process_image_detection(image_path: str) -> Tuple[Optional[str], Optional[Di
             image_files = glob.glob(os.path.join(output_folder, "*.png"))
 
         if not image_files:
+            print(f"ERROR: No processed images found in {output_folder}")
+            print(f"Files in folder: {os.listdir(output_folder) if os.path.exists(output_folder) else 'N/A'}")
             return None, None
 
         processed_image_path = image_files[0]
+        print(f"SUCCESS: Processed image at {processed_image_path}")
 
         detection_info = {
             "hardhat": 0,
@@ -121,10 +144,18 @@ def process_image_detection(image_path: str) -> Tuple[Optional[str], Optional[Di
                 for cls_name in detected_classes:
                     if cls_name in detection_info:
                         detection_info[cls_name] += 1
-
+        
+        print(f"Detections: {detection_info}")
+        print(f"{'='*60}\n")
         return processed_image_path, detection_info
 
-    except Exception:
+    except Exception as e:
+        print(f"\n{'!'*60}")
+        print(f"ERROR in process_image_detection: {e}")
+        print(f"Image path: {image_path}")
+        import traceback
+        traceback.print_exc()
+        print(f"{'!'*60}\n")
         return None, None
 
 
@@ -133,13 +164,19 @@ def process_video_detection(video_path: str) -> Optional[str]:
     try:
         model = get_model()
         unique_name = f"predict_{int(time.time() * 1000)}"
+        
+        # Get absolute path to WorkSafe-vision directory
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        parent_dir = os.path.dirname(base_dir)  # Go up one level from Worksafe-vision package
+        runs_dir = os.path.join(parent_dir, "runs", "detect")
+        os.makedirs(runs_dir, exist_ok=True)
 
         results = model.predict(
             source=video_path,
             show=False,
             save=True,
             stream=True,
-            project="runs/detect",
+            project=runs_dir,
             name=unique_name,
             exist_ok=True,
         )
@@ -150,21 +187,31 @@ def process_video_detection(video_path: str) -> Optional[str]:
 
         time.sleep(3)
 
-        output_folder = os.path.join("runs/detect", unique_name)
+        output_folder = os.path.join(runs_dir, unique_name)
         if not os.path.exists(output_folder):
-            all_folders = glob.glob("runs/detect/predict_*")
+            all_folders = glob.glob(os.path.join(runs_dir, "predict_*"))
             if all_folders:
                 output_folder = max(all_folders, key=os.path.getmtime)
+
+        if not os.path.exists(output_folder):
+            print(f"ERROR: Output folder not found: {output_folder}")
+            return None
 
         video_files = glob.glob(os.path.join(output_folder, "*.mp4"))
         if not video_files:
             video_files = glob.glob(os.path.join(output_folder, "*.avi"))
         if not video_files:
+            print(f"ERROR: No video files found in {output_folder}")
+            print(f"Files in folder: {os.listdir(output_folder) if os.path.exists(output_folder) else 'N/A'}")
             return None
 
+        print(f"SUCCESS: Video processed at {video_files[0]}")
         return video_files[0]
 
-    except Exception:
+    except Exception as e:
+        print(f"ERROR in process_video_detection: {e}")
+        import traceback
+        traceback.print_exc()
         return None
 
 
@@ -296,7 +343,8 @@ def analyze_frame_bgr(frame_bgr) -> Dict[str, Any]:
                 for i in range(len(pose_xyxy)):
                     x1, y1, x2, y2 = [float(v) for v in pose_xyxy[i]]
                     pose_matches.append(((x1, y1, x2, y2), pose_xy[i]))
-        except Exception:
+        except Exception as e:
+            print(f"[LIVE/POSTURE WARNING] Pose detection failed: {e}")
             pose_available = False
 
     no_to_required = {
@@ -427,7 +475,7 @@ def convert_to_browser_mp4(input_path: str, output_path: str) -> bool:
     import subprocess
 
     try:
-        subprocess.run(
+        result = subprocess.run(
             [
                 "ffmpeg",
                 "-y",
@@ -442,9 +490,19 @@ def convert_to_browser_mp4(input_path: str, output_path: str) -> bool:
                 output_path,
             ],
             check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True
         )
-        return os.path.exists(output_path)
-    except Exception:
+        success = os.path.exists(output_path)
+        if success:
+            print(f"SUCCESS: Video converted to browser-compatible format: {output_path}")
+        else:
+            print(f"ERROR: ffmpeg ran but output file not created: {output_path}")
+        return success
+    except subprocess.CalledProcessError as e:
+        print(f"ERROR: ffmpeg conversion failed: {e}")
+        print(f"  stderr: {e.stderr}")
+        return False
+    except Exception as e:
+        print(f"ERROR in convert_to_browser_mp4: {e}")
         return False

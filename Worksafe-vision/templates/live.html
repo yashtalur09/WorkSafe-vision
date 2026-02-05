@@ -1,79 +1,81 @@
 {% extends 'base.html' %}
 {% block content %}
-<section class="grid">
-  <div class="card">
-    <h1 class="card__title">Live Camera PPE Detection</h1>
-    <p class="card__subtitle">Start the webcam to view live annotated detections.</p>
+<section class="grid grid--dashboard">
+  <!-- PRIMARY CONTENT (LEFT COLUMN) -->
+  <div class="card card--primary">
+    <div>
+      <h1 class="card__title">Live Camera PPE Detection</h1>
+      <p class="card__subtitle">Start the webcam to view live annotated detections.</p>
 
-    <div class="row">
-      <button id="startCam" class="btn" type="button">Start Camera</button>
-      <button id="stopCam" class="btn btn--ghost" type="button">Stop Camera</button>
-      <div id="livePill" class="pill">Status: —</div>
+      <div class="row">
+        <button id="startCam" class="btn" type="button">Start Camera</button>
+        <button id="stopCam" class="btn btn--ghost" type="button">Stop Camera</button>
+        <div id="livePill" class="pill">Status: —</div>
+      </div>
     </div>
 
-    <div class="row" style="margin-top:12px; gap:10px; align-items:center;">
-      <button id="playLiveVoiceBtn" class="btn btn--ghost" type="button">🔊 Play Voice Instruction</button>
-      <label class="field" style="margin:0;">
-        <span class="field__label">Language</span>
-        <select id="liveVoiceLang" class="field__input" style="max-width:160px;">
-          <option value="en" {% if default_voice_lang == 'en' %}selected{% endif %}>English</option>
-          <option value="hi" {% if default_voice_lang == 'hi' %}selected{% endif %}>Hindi</option>
-        </select>
-      </label>
-      <audio id="liveVoiceAudio" controls></audio>
+    <div class="hint muted" style="font-size:12px;margin-top:8px;">Tip: If the camera is in use by another app, close it and retry.</div>
+
+    <!-- CRITICAL ALARM BANNER -->
+    <div id="criticalAlarm" class="critical-alarm" style="display:none;">
+      <div class="critical-alarm__icon">⚠️</div>
+      <div class="critical-alarm__content">
+        <div class="critical-alarm__title">CRITICAL SAFETY ALERT</div>
+        <div class="critical-alarm__message">Immediate action required! Worker safety is at risk.</div>
+      </div>
     </div>
 
-    <div class="media">
-      <img id="liveFeed" class="media__img" alt="Live stream" />
-    </div>
-
-    <div class="hint muted">Tip: If the camera is in use by another app, close it and retry.</div>
-  </div>
-
-  <div class="card">
-    <h2 class="card__title">PPE Violation Status</h2>
-    <p class="muted">Safe means no <code>no-*</code> classes are detected.</p>
-    <div id="liveStatus" class="alert">—</div>
-
-    <div class="summary" style="margin-top:14px;">
-      <h3 class="summary__title">Workers (live)</h3>
-      <div id="liveWorkers" class="workers"></div>
-    </div>
-
-    <div class="summary" style="margin-top:14px;">
-      <h3 class="summary__title">Risk Escalation Timeline</h3>
-      <div id="riskTimeline" class="va-plot" data-mode="live" style="height:260px;"></div>
-      <div id="riskTimelineSummary" class="muted" style="margin-top:6px;"></div>
-    </div>
-
-    <div class="summary" style="margin-top:14px;">
+    <div class="summary">
       <h3 class="summary__title">Safety Analytics Dashboard (live)</h3>
-      <div class="charts">
+      <div class="charts charts--full">
         <div class="chart card--inner">
           <div class="chart__title">Risk Distribution</div>
-          <div id="live-analytics-risk" class="va-plot" style="height:240px;"></div>
+          <div id="live-analytics-risk" class="va-plot" style="height:180px;"></div>
         </div>
         <div class="chart card--inner">
-          <div class="chart__title">PPE Violation Breakdown</div>
-          <div id="live-analytics-ppe" class="va-plot" style="height:240px;"></div>
+          <div class="chart__title">PPE Violations</div>
+          <div id="live-analytics-ppe" class="va-plot" style="height:180px;"></div>
         </div>
         <div class="chart card--inner">
-          <div class="chart__title">Posture Risk Analysis</div>
-          <div id="live-analytics-posture" class="va-plot" style="height:260px;"></div>
+          <div class="chart__title">Posture Risk</div>
+          <div id="live-analytics-posture" class="va-plot" style="height:180px;"></div>
         </div>
         <div class="chart card--inner">
-          <div class="chart__title">Injury Risk Estimation (Derived)</div>
-          <div id="live-analytics-injury" class="va-plot" style="height:240px;"></div>
+          <div class="chart__title">Injury Risk</div>
+          <div id="live-analytics-injury" class="va-plot" style="height:180px;"></div>
         </div>
         <div class="chart card--inner">
-          <div class="chart__title">Work Activity Insight (Derived)</div>
-          <div id="live-analytics-activity" class="va-plot" style="height:240px;"></div>
+          <div class="chart__title">Work Activity</div>
+          <div id="live-analytics-activity" class="va-plot" style="height:180px;"></div>
         </div>
       </div>
 
       <div class="row" style="margin-top:12px;">
         <a class="btn" href="{{ url_for('download_report_live_pdf') }}">Download Report (PDF)</a>
       </div>
+    </div>
+  </div>
+
+  <!-- SECONDARY SIDEBAR (RIGHT COLUMN) -->
+  <div class="card card--secondary">
+    <div class="summary">
+      <h3 class="summary__title">Live Camera Feed</h3>
+      <div class="media">
+        <img id="liveFeed" class="media__img" alt="Live stream" />
+      </div>
+      <div id="liveStatus" class="alert" style="margin-top:12px;">—</div>
+    </div>
+
+    <div class="summary">
+      <h3 class="summary__title">Workers (live)</h3>
+      <p class="muted" style="font-size:11px;margin-bottom:8px;">Safe means no <code>no-*</code> classes are detected.</p>
+      <div id="liveWorkers" class="workers"></div>
+    </div>
+
+    <div class="summary">
+      <h3 class="summary__title">Risk Escalation Timeline</h3>
+      <div id="riskTimeline" class="va-plot" data-mode="live" style="height:200px;"></div>
+      <div id="riskTimelineSummary" class="muted" style="margin-top:6px;font-size:11px;"></div>
     </div>
   </div>
 </section>

@@ -373,7 +373,12 @@ def create_app() -> Flask:
 
         processed_path, detections = detector.process_image_detection(upload_path)
         if not processed_path or not os.path.exists(processed_path):
-            flash("Failed to process image.")
+            error_msg = f"Failed to process image. Check terminal for details."
+            print(f"\n[IMAGE DETECTION FAILED]")
+            print(f"Upload path: {upload_path}")
+            print(f"Processed path: {processed_path}")
+            print(f"Path exists: {os.path.exists(processed_path) if processed_path else 'N/A'}")
+            flash(error_msg)
             return redirect(url_for("image_page"))
 
         analysis = detector.analyze_image_path(upload_path)
@@ -474,7 +479,12 @@ def create_app() -> Flask:
 
         processed_path = detector.process_video_detection(upload_path)
         if not processed_path or not os.path.exists(processed_path):
-            flash("Failed to process video.")
+            error_msg = f"Failed to process video. Check terminal for details."
+            print(f"\n[VIDEO DETECTION FAILED]")
+            print(f"Upload path: {upload_path}")
+            print(f"Processed path: {processed_path}")
+            print(f"Path exists: {os.path.exists(processed_path) if processed_path else 'N/A'}")
+            flash(error_msg)
             return redirect(url_for("video_page"))
 
         snapshot = detector.analyze_video_first_frame(upload_path)

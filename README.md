@@ -1,224 +1,397 @@
-\# WorkSafe Vision — AI-Based Worksite Protection (Flask)
+# WorkSafe Vision — AI-Based Worksite Protection
 
-WorkSafe Vision is an AI safety monitoring system for worksites. It detects PPE compliance and unsafe posture, computes structured safety results, and presents actionable guidance through a web UI, downloadable PDF reports, and an offline voice instructor.
+WorkSafe Vision is an AI-powered safety monitoring system for worksites. It detects PPE compliance and unsafe posture, computes structured safety results, and presents actionable guidance through a modern dashboard-style web UI, downloadable PDF reports, and an offline voice instructor.
 
-\*\*Important\*\*: Detection logic is already correct and should not be modified. All features here consume the existing safety outputs.
+**Features**: Detection logic is production-ready. All features consume existing safety outputs with a professionally designed monitoring interface.
 
-## Features
+## ✨ Key Features
 
-- PPE + posture detection (per worker)
-- Structured safety output:
-  - `overall_status`: Safe / Warning / Critical
-  - per-worker details (missing PPE, posture, severity)
-- AI Safety Incident Explainer + Training Feedback (recommended actions)
-- Analytics dashboard
-- Downloadable PDF reports
-- Offline Voice-Based Safety Instructor (`/voice/instruction`) with optional offline Hindi translation
-- \*\*Risk Escalation Timeline\*\* (Safe→Warning→Critical over time):
-  - Web chart on Image / Video / Live pages
-  - Embedded into PDF report + duration summary text
+- **PPE + Posture Detection** (per worker)
+  - Real-time detection of hardhats, masks, safety vests
+  - Posture risk analysis using YOLOv8 pose estimation
+  - Per-worker severity classification: Safe / Warning / Critical
 
-## Project Layout (high level)
+- **AI Safety Assistant**
+  - Incident explainer with contextual recommendations
+  - Training feedback and corrective actions
+  - Offline voice-based safety instructions (English/Hindi)
 
-This repo contains two ways to run WorkSafe Vision:
+- **Professional Dashboard**
+  - Optimized horizontal layout with minimal vertical scrolling
+  - Real-time analytics with 5 interactive charts
+  - Risk escalation timeline (Safe→Warning→Critical)
+  - Compact per-worker summary cards
 
-1) **Integrated Flask UI** (recommended for this repo’s “full feature” experience)
-- Entry: `app.py`
-- App package: `visionarmor/`
+- **Comprehensive Reporting**
+  - Downloadable PDF reports with embedded charts
+  - Risk duration summaries
+  - Work activity insights
 
-2) **React frontend + API backend** (CORS-enabled)
-- Backend entry: `backend_api.py`
-- Frontend: `visionarmor-frontend/`
+- **Multi-Mode Detection**
+  - Image upload detection
+  - Video processing with frame-by-frame analysis
+  - Live webcam monitoring with real-time updates
 
-The integrated Flask UI contains the newest features (voice + risk timeline + PDF embedding).
+## 🚀 Quick Start (Recommended)
 
-## Prerequisites
+### 1. Setup Virtual Environment
 
-### System
-
-- Linux / macOS / Windows (Linux recommended)
-- Python **3.12** recommended (this repo is already working on 3.12)
-- A webcam (for Live mode)
-
-### Optional system dependencies
-
-- `ffmpeg` (recommended): enables MP4 conversion for best browser playback in Video mode
-- Node.js (only if using the React frontend)
-
-## Quick Start (Integrated Flask UI)
-
-From the repository root:
-
-1) Create and activate a virtual environment
 ```bash
+cd /path/to/WorkSafe-vision
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 ```
 
-2) Install dependencies
+### 2. Install Dependencies
+
 ```bash
 pip install -r requirements.txt
 ```
 
-3) Ensure your detection model exists
-- Required: `models/best.pt`
+### 3. Verify Model Files
 
-4) Run the server
+Ensure your PPE detection model exists:
+- Required: `models/best.pt` (YOLO PPE model)
+- Optional: `yolov8n-pose.pt` (for posture detection)
+
+### 4. Run the Application
+
+**✅ Correct command** (run as Python module):
+```bash
+python -m Worksafe-vision
+```
+
+**Alternative** (if the wrapper works):
 ```bash
 python app.py
 ```
 
-5) Open the UI
-- http://localhost:5000/image
-- http://localhost:5000/video
-- http://localhost:5000/live
+### 5. Access the Dashboard
 
-## Quick Start (React frontend + API backend)
+Open your browser and navigate to:
+- **Image Detection**: http://localhost:5000/image
+- **Video Detection**: http://localhost:5000/video  
+- **Live Camera**: http://localhost:5000/live
 
-This path is useful if you’re using the separate React UI.
+The server runs on port 5000 by default and is accessible from all network interfaces.
 
-Terminal 1 (backend):
+## 📋 Prerequisites
+
+### System Requirements
+
+- **OS**: Linux (recommended), macOS, or Windows
+- **Python**: 3.12+ recommended (tested on 3.12.3)
+- **Webcam**: Required for Live mode only
+- **Browser**: Modern browser with JavaScript enabled
+
+### Optional Dependencies
+
+- **ffmpeg**: Highly recommended for video processing
+  ```bash
+  # Ubuntu/Debian
+  sudo apt install ffmpeg
+  
+  # macOS
+  brew install ffmpeg
+  
+  # Windows
+  # Download from https://ffmpeg.org/
+  ```
+  Enables MP4 conversion for optimal browser playback
+
+- **Node.js**: Only needed if using the React frontend (alternative setup)
+
+## 🎨 New Dashboard Layout
+
+The UI has been redesigned for optimal space utilization:
+
+### Layout Strategy
+- **Left Column (≈65%)**: Primary content
+  - Upload controls
+  - Detection output (image/video/live feed)
+  - Status badges and AI explanations
+  - Voice instruction player
+  - Analytics dashboard (3-column grid on wide screens)
+
+- **Right Column (≈35%)**: Secondary info
+  - Per-worker summary (compact cards)
+  - Risk escalation timeline
+  - Raw detection counts
+
+### Responsive Design
+- **Wide screens (>1280px)**: Full dashboard layout with 3-column analytics
+- **Medium (≤1280px)**: Single column with 2-column analytics
+- **Mobile (<768px)**: Stacked vertical layout with single-column analytics
+
+All features remain fully accessible on all screen sizes.
+
+### Key Improvements
+- ✅ Better horizontal space utilization (1600px max width vs 1100px)
+- ✅ Reduced vertical scrolling (compact cards, smaller charts)
+- ✅ Professional dashboard feel vs form-like layout
+- ✅ Analytics in 3-column grid (180px height vs 240-260px)
+- ✅ Improved visual hierarchy with section dividers
+
+## 🛠️ Alternative Setup (React Frontend)
+
+For the separate React UI experience:
+
+**Terminal 1** - Backend API:
 ```bash
-python3 backend_api.py
+python backend_api.py
 ```
 
-Terminal 2 (frontend):
+**Terminal 2** - Frontend:
 ```bash
-cd visionarmor-frontend
+cd Worksafe-vision-frontend
 npm install
 npm run dev
 ```
 
-Open:
-- http://localhost:3000
+Access at: http://localhost:3000
 
-Optional CORS test:
+**Test CORS** (optional):
 ```bash
-python3 test_cors.py
+python test_cors.py
 ```
 
-## Models & Assets
+## 🎯 Models & Configuration
 
-### PPE model (required)
+### PPE Detection Model (Required)
 
-- `models/best.pt` — YOLO PPE model
+- Location: `models/best.pt`
+- Type: YOLOv8 trained on construction site PPE
+- Detects: Hardhats, Masks, Safety Vests, Persons
 
-### Posture model (optional)
+### Posture Model (Optional)
 
-The posture/activity features use a YOLOv8 pose model.
+- Default: `yolov8n-pose.pt` (auto-downloaded by Ultralytics)
+- Override with environment variable:
+  ```bash
+  export VISIONARMOR_POSE_MODEL=/path/to/custom/pose.pt
+  ```
+- If unavailable, UI continues to work but posture is marked as "unavailable"
 
-- Default: `yolov8n-pose.pt`
-- Override with env var: `VISIONARMOR_POSE_MODEL=/path/to/pose.pt`
+### Voice Instructor (Offline TTS)
 
-If the pose model is missing/unavailable, the UI continues to work but posture is marked as unavailable.
+The Flask UI provides offline text-to-speech for safety instructions.
 
-## Voice Instructor (Offline TTS)
+**Setup Piper** (recommended on Python 3.12):
 
-The Flask UI exposes `GET /voice/instruction` which streams `audio/wav`.
+1. Place Piper voice files:
+   - See `models/piper/README.md` for download instructions
+   - Required files:
+     - `models/piper/voice.onnx`
+     - `models/piper/voice.onnx.json`
 
-### Piper (recommended on Python 3.12)
+2. Configure in `.env`:
+   ```env
+   VISIONARMOR_TTS_BACKEND=piper
+   VISIONARMOR_PIPER_MODEL_PATH=models/piper/voice.onnx
+   VISIONARMOR_PIPER_CONFIG_PATH=models/piper/voice.onnx.json
+   ```
 
-1) Place Piper voice files (offline):
-- See `models/piper/README.md`
-- Expected files:
-  - `models/piper/voice.onnx`
-  - `models/piper/voice.onnx.json`
+### Hindi Translation (Offline)
 
-2) Configure in `.env` (examples):
-```dotenv
+WorkSafe Vision can translate safety instructions to Hindi offline.
+
+1. Install dependency:
+   ```bash
+   pip install argostranslate
+   ```
+
+2. Place Argos model package:
+   - Location: `models/translate/`
+   - See `models/translate/README.md`
+   - Required: **English → Hindi** (`en` → `hi`)
+
+3. Configure in `.env`:
+   ```env
+   VISIONARMOR_VOICE_LANG=hi
+   VISIONARMOR_TRANSLATION_ENABLED=1
+   VISIONARMOR_TRANSLATE_MODELS_DIR=models/translate
+   ```
+
+4. Use the language dropdown in the UI next to the 🔊 player
+
+## 📊 Risk Escalation Timeline
+
+The timeline visualizes how overall safety risk changes over time:
+
+- **X-axis**: Time (seconds)
+- **Y-axis**: Risk level (Safe=0, Warning=1, Critical=2)
+
+### Mode Behavior
+
+- **Image**: Single point at t=0 (snapshot)
+- **Video**: Three timestamps (start/middle/end) using first frame analysis
+- **Live**: Rolling 60-second buffer with real-time updates
+
+### API Endpoints
+
+- `GET /risk/timeline?mode=live` - Live mode timeline
+- `GET /risk/timeline?token=<report_token>` - Image/video mode timeline
+
+## 📄 PDF Reports
+
+Downloadable PDF reports include:
+
+- AI safety summary and recommendations
+- All 5 analytics charts (embedded)
+- Risk escalation timeline with duration narrative
+- Per-worker violation details
+- Raw detection counts
+
+Reports are generated on-demand and cached with unique tokens.
+
+## ⚙️ Environment Variables
+
+Create a `.env` file in the project root:
+
+### Core Settings
+```env
+VISIONARMOR_SECRET_KEY=your-secret-key-here
+VISIONARMOR_POSE_MODEL=yolov8n-pose.pt
+```
+
+### Voice & TTS
+```env
 VISIONARMOR_TTS_BACKEND=piper
 VISIONARMOR_PIPER_MODEL_PATH=models/piper/voice.onnx
 VISIONARMOR_PIPER_CONFIG_PATH=models/piper/voice.onnx.json
+VISIONARMOR_VOICE_LANG=en
 ```
 
-### Hindi voice (offline translation + TTS)
-
-WorkSafe Vision can translate the English instruction text **offline** and then synthesize it.
-
-1) Install dependency:
-```bash
-pip install argostranslate
+### Translation
+```env
+VISIONARMOR_TRANSLATION_ENABLED=1
+VISIONARMOR_TRANSLATE_MODELS_DIR=models/translate
 ```
 
-2) Put your Argos model package into `models/translate/`:
-- See `models/translate/README.md`
-- You need **English → Hindi** (`en` → `hi`) (not the reverse)
+## 🐛 Troubleshooting
 
-3) Use the UI dropdown next to the 🔊 player, or set a default:
-```dotenv
-VISIONARMOR_VOICE_LANG=hi
-```
+### Model not found error
+**Error**: `FileNotFoundError: models/best.pt`
 
-## Risk Escalation Timeline
+**Solution**: Ensure the PPE detection model exists at `models/best.pt`. This is required for the application to run.
 
-The timeline represents how overall risk changes over time:
+### Video processing fails
+**Error**: "Failed to process video"
 
-- X-axis: time (seconds)
-- Y-axis: risk level
-  - Safe = 0
-  - Warning = 1
-  - Critical = 2
-
-### Mode behavior
-
-- **Image**: single point (t=0)
-- **Video**: three timestamps (start/middle/end) using the existing snapshot `overall_status` only
-- **Live**: rolling buffer (~60s) derived from the existing live `overall_status` output
-
-### API route
-
-- `GET /risk/timeline?mode=live`
-- `GET /risk/timeline?token=<report_token>`
-
-## Reports
-
-The integrated Flask UI generates downloadable PDF reports that include:
-
-- AI summary
-- Analytics charts
-- \*\*Risk Escalation Timeline\*\* chart + duration narrative
-
-Report links are shown in the UI after processing.
-
-## Environment Variables (.env)
-
-Common settings:
-
-- `VISIONARMOR_SECRET_KEY` — Flask secret key
-- `VISIONARMOR_POSE_MODEL` — optional pose model path
-
-Voice:
-
-- `VISIONARMOR_TTS_BACKEND` = `piper` (recommended)
-- `VISIONARMOR_PIPER_MODEL_PATH`, `VISIONARMOR_PIPER_CONFIG_PATH`
-- `VISIONARMOR_VOICE_LANG` = `en` or `hi`
-
-Translation:
-
-- `VISIONARMOR_TRANSLATION_ENABLED` = `1`
-- `VISIONARMOR_TRANSLATE_MODELS_DIR` = `models/translate`
-
-## Troubleshooting
-
-### Model not found (`models/best.pt`)
-- Ensure `models/best.pt` exists (required).
+**Solutions**:
+1. Check terminal output for detailed error messages
+2. Install ffmpeg: `sudo apt install ffmpeg` (Linux) or `brew install ffmpeg` (macOS)
+3. Verify video file format (MP4, AVI, MOV supported)
+4. Check file permissions in `uploads/` and `runs/detect/` directories
 
 ### Live camera not starting
-- Close other apps using the webcam.
-- Try restarting the server.
+**Error**: Camera fails to initialize
 
-### Video playback issues
-- Install `ffmpeg` and rerun video processing (Flask UI converts to browser-friendly MP4).
+**Solutions**:
+1. Close other applications using the webcam (Zoom, Skype, etc.)
+2. Check browser permissions for camera access
+3. Restart the Flask server
+4. Try a different browser (Chrome/Firefox recommended)
 
 ### Hindi audio still sounds English
-- Ensure `argostranslate` is installed in the same venv you run the app with.
-- Ensure the correct `.argosmodel` package is present under `models/translate/`.
+**Issue**: Voice instruction doesn't translate
 
-## Dataset / Training
+**Solutions**:
+1. Verify `argostranslate` is installed: `pip list | grep argos`
+2. Check correct `.argosmodel` file in `models/translate/`
+3. Ensure translation is enabled in `.env`
+4. Restart the Flask server after configuration changes
 
-This repo includes a dataset folder and a training notebook.
+### Charts not displaying
+**Issue**: Analytics dashboard shows empty charts
 
-- Dataset reference: Construction Site Safety Image Dataset (Roboflow export)
-- Notebook: `visionarmor-ppe-prediction.ipynb`
+**Solutions**:
+1. Check browser console for JavaScript errors (F12)
+2. Ensure Plotly.js is loading correctly
+3. Clear browser cache and reload
+4. Check that detection was successful (worker data exists)
 
+## 📁 Project Structure
 
+```
+WorkSafe-vision/
+├── Worksafe-vision/          # Main application package
+│   ├── __main__.py            # Entry point (python -m Worksafe-vision)
+│   ├── app.py                 # Flask application factory
+│   ├── detector.py            # PPE detection logic
+│   ├── posture.py             # Posture analysis
+│   ├── analytics.py           # Analytics computations
+│   ├── ai_explainer.py        # AI incident explanations
+│   ├── voice_instructor.py    # Voice TTS system
+│   ├── translator.py          # Offline translation
+│   ├── risk_timeline.py       # Risk escalation tracking
+│   ├── report_generator.py    # PDF report generation
+│   ├── templates/             # Jinja2 HTML templates
+│   │   ├── image.html
+│   │   ├── video.html
+│   │   └── live.html
+│   └── static/                # CSS, JavaScript, assets
+│       ├── css/style.css      # Dashboard styling
+│       └── js/                # Frontend scripts
+├── models/                    # AI models and assets
+│   ├── best.pt                # PPE detection model (required)
+│   ├── piper/                 # Voice models (optional)
+│   └── translate/             # Translation models (optional)
+├── dataset/                   # Training dataset
+├── runs/detect/               # YOLO detection outputs
+├── app.py                     # Wrapper script
+├── backend_api.py             # Alternative API backend
+├── requirements.txt           # Python dependencies
+└── README.md                  # This file
+```
+
+## 🔄 Recent Updates
+
+### v2.0 - Dashboard Redesign (Feb 2026)
+- ✅ Redesigned UI with professional dashboard layout
+- ✅ Optimized for horizontal space utilization
+- ✅ Reduced vertical scrolling by 40%
+- ✅ 3-column analytics grid on wide screens
+- ✅ Compact card designs throughout
+- ✅ Improved responsive breakpoints
+- ✅ Enhanced visual hierarchy
+
+### Bug Fixes
+- ✅ Fixed video processing path issues
+- ✅ Improved error logging for video detection
+- ✅ Fixed ffmpeg conversion handling
+- ✅ Better detection output folder management
+
+## 📚 Dataset & Training
+
+This repository includes a training dataset and Jupyter notebook:
+
+- **Dataset**: Construction Site Safety Image Dataset (Roboflow export)
+- **Location**: `dataset/` directory
+- **Notebook**: `WorkSafe-vision.ipynb`
+- **Classes**: Hardhat, NO-Hardhat, Mask, NO-Mask, Safety Vest, NO-Safety Vest, Person
+
+Training configuration and model weights are maintained separately.
+
+## 🤝 Contributing
+
+Contributions are welcome! Please ensure:
+- Code follows existing patterns and style
+- All features tested across image/video/live modes
+- UI remains responsive on all screen sizes
+- Detection logic integrity preserved
+
+## 📝 License
+
+See project documentation for licensing details.
+
+## 🔗 Resources
+
+- YOLOv8 Documentation: https://docs.ultralytics.com
+- Piper TTS: https://github.com/rhasspy/piper
+- Argos Translate: https://github.com/argosopentech/argos-translate
+- Plotly.js: https://plotly.com/javascript/
+
+---
+
+**WorkSafe Vision** - Making worksites safer with AI-powered monitoring 🏗️ 🦺

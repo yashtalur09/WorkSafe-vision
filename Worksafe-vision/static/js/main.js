@@ -78,30 +78,8 @@
   const pill = byId('livePill');
   const statusBox = byId('liveStatus');
   const workersBox = byId('liveWorkers');
-  const liveVoiceAudio = byId('liveVoiceAudio');
-  const playLiveVoiceBtn = byId('playLiveVoiceBtn');
-  const liveVoiceLang = byId('liveVoiceLang');
 
   let pollTimer = null;
-  let lastSpokenLabel = 'Safe';
-
-  async function playLiveVoice(overallLabel) {
-    if (!liveVoiceAudio) return;
-    const label = overallLabel || '—';
-    if (label !== 'Warning' && label !== 'Critical') return;
-
-    try {
-      // Prevent overlap: stop any current audio first.
-      liveVoiceAudio.pause();
-      liveVoiceAudio.currentTime = 0;
-
-      const lang = liveVoiceLang ? (liveVoiceLang.value || 'en') : 'en';
-      liveVoiceAudio.src = `/voice/instruction?mode=live&lang=${encodeURIComponent(lang)}&ts=${Date.now()}`;
-      await liveVoiceAudio.play();
-    } catch {
-      // ignore autoplay/play errors
-    }
-  }
 
   async function pollStatus() {
     if (!pill || !statusBox) return;
@@ -116,6 +94,18 @@
       // reset warning styles
       pill.classList.remove('pill--warn');
       statusBox.classList.remove('alert--warn');
+
+      // Update critical alarm
+      const alarm = byId('criticalAlarm');
+      if (alarm) {
+        if (label === 'Critical') {
+          alarm.style.display = 'flex';
+          alarm.classList.add('critical-alarm--pulse');
+        } else {
+          alarm.style.display = 'none';
+          alarm.classList.remove('critical-alarm--pulse');
+        }
+      }
 
       if (data.running) {
         if (label === 'Critical') {
@@ -135,19 +125,8 @@
           statusBox.classList.add('alert--ok');
           statusBox.textContent = 'Safe: no PPE violations / risky posture detected.';
         }
-
-        // Auto-speak only when transitioning into Critical (avoid per-frame repetition).
-        // Warning remains manual via the Play button.
-        if (label === 'Critical' && label !== lastSpokenLabel) {
-          lastSpokenLabel = label;
-          playLiveVoice(label);
-        }
-        if (label === 'Safe') {
-          lastSpokenLabel = 'Safe';
-        }
       } else {
         statusBox.textContent = 'Camera stopped.';
-        lastSpokenLabel = 'Safe';
       }
 
       if (workersBox) {
@@ -206,7 +185,6 @@
 
   if (startBtn) startBtn.addEventListener('click', startCamera);
   if (stopBtn) stopBtn.addEventListener('click', stopCamera);
-  if (playLiveVoiceBtn) playLiveVoiceBtn.addEventListener('click', () => playLiveVoice(lastSpokenLabel));
 
   // If on live page, load initial status
   if (pill || statusBox) {
