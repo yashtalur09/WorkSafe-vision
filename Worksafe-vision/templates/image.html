@@ -35,22 +35,6 @@
             AI incident explainer is not configured.
           {% endif %}
         </div>
-
-        <div class="row" style="margin-bottom:12px; gap:10px; align-items:center;">
-          {% if voice_token %}
-            <button id="playVoiceBtn" class="btn btn--ghost" type="button">🔊 Play Voice Instruction</button>
-            <label class="field" style="margin:0;">
-              <span class="field__label">Language</span>
-              <select id="voiceLang" class="field__input" style="max-width:160px;">
-                <option value="en" {% if default_voice_lang == 'en' %}selected{% endif %}>English</option>
-                <option value="hi" {% if default_voice_lang == 'hi' %}selected{% endif %}>Hindi</option>
-              </select>
-            </label>
-            <audio id="voiceAudio" {% if status == 'Critical' %}autoplay{% endif %} controls>
-              <source src="/voice/instruction?token={{ voice_token }}&lang={{ default_voice_lang }}" type="audio/wav" />
-            </audio>
-          {% endif %}
-        </div>
       {% endif %}
 
       <div class="media media--large">

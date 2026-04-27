@@ -160,56 +160,210 @@ def process_image_detection(image_path: str) -> Tuple[Optional[str], Optional[Di
 
 
 def process_video_detection(video_path: str) -> Optional[str]:
-    """Process video and return processed video file path."""
+    """Process video and return processed video file path.
+    
+    Uses manual processing with explicit codec to avoid Windows VideoWriter issues.
+    """
     try:
+        print(f"\n{'='*60}")
+        print(f"VIDEO DETECTION START: {video_path}")
+        print(f"{'='*60}")
+        
         model = get_model()
         unique_name = f"predict_{int(time.time() * 1000)}"
         
         # Get absolute path to WorkSafe-vision directory
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        parent_dir = os.path.dirname(base_dir)  # Go up one level from Worksafe-vision package
+        parent_dir = os.path.dirname(base_dir)
         runs_dir = os.path.join(parent_dir, "runs", "detect")
-        os.makedirs(runs_dir, exist_ok=True)
-
-        results = model.predict(
-            source=video_path,
-            show=False,
-            save=True,
-            stream=True,
-            project=runs_dir,
-            name=unique_name,
-            exist_ok=True,
-        )
-
-        # Exhaust generator to ensure processing completes while keeping memory bounded.
-        for _ in results:
-            pass
-
-        time.sleep(3)
-
         output_folder = os.path.join(runs_dir, unique_name)
-        if not os.path.exists(output_folder):
-            all_folders = glob.glob(os.path.join(runs_dir, "predict_*"))
-            if all_folders:
-                output_folder = max(all_folders, key=os.path.getmtime)
+        os.makedirs(output_folder, exist_ok=True)
 
-        if not os.path.exists(output_folder):
-            print(f"ERROR: Output folder not found: {output_folder}")
+        # Open input video
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            print(f"ERROR: Cannot open video file: {video_path}")
             return None
 
-        video_files = glob.glob(os.path.join(output_folder, "*.mp4"))
-        if not video_files:
-            video_files = glob.glob(os.path.join(output_folder, "*.avi"))
-        if not video_files:
-            print(f"ERROR: No video files found in {output_folder}")
-            print(f"Files in folder: {os.listdir(output_folder) if os.path.exists(output_folder) else 'N/A'}")
+        # Get video properties
+        fps = int(cap.get(cv2.CAP_PROP_FPS)) or 30
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        
+        print(f"Video info: {width}x{height} @ {fps}fps, {total_frames} frames")
+
+        # Output video path
+        output_video_path = os.path.join(output_folder, "output.mp4")
+        
+        # Try to use ffmpeg-based processing if available (more reliable for browser playback)
+        try:
+            import subprocess
+            subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True, timeout=5)
+            print("ffmpeg detected - using ffmpeg-based processing for better compatibility")
+            cap.release()
+            return _process_video_with_ffmpeg(video_path, output_folder, model)
+        except (subprocess.CalledProcessError, FileNotFoundError, Exception):
+            print("ffmpeg not available or failed - using OpenCV VideoWriter")
+        
+        # Try multiple codecs for Windows compatibility
+        fourcc_options = [
+            ('mp4v', '.mp4'),  # MPEG-4
+            ('XVID', '.avi'),  # Xvid (fallback)
+            ('MJPG', '.avi'),  # Motion JPEG (most compatible)
+        ]
+        
+        writer = None
+        for codec, ext in fourcc_options:
+            try:
+                test_path = os.path.join(output_folder, f"output{ext}")
+                fourcc = cv2.VideoWriter_fourcc(*codec)
+                test_writer = cv2.VideoWriter(test_path, fourcc, fps, (width, height))
+                if test_writer.isOpened():
+                    writer = test_writer
+                    output_video_path = test_path
+                    print(f"Using codec: {codec} -> {test_path}")
+                    break
+                else:
+                    test_writer.release()
+            except Exception as e:
+                print(f"Codec {codec} failed: {e}")
+                continue
+        
+        if writer is None or not writer.isOpened():
+            cap.release()
+            print("ERROR: Could not initialize VideoWriter with any codec")
+            print("Attempting ffmpeg fallback...")
+            return _process_video_with_ffmpeg(video_path, output_folder, model)
+
+        # Process frames
+        frame_count = 0
+        print("Processing frames...")
+        
+        try:
+            while True:
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                
+                # Run YOLO detection on frame
+                results = model.predict(source=frame, show=False, save=False, verbose=False)
+                if results and len(results) > 0:
+                    annotated_frame = results[0].plot()  # Get annotated frame
+                else:
+                    annotated_frame = frame
+                
+                writer.write(annotated_frame)
+                frame_count += 1
+                
+                # Progress indicator
+                if frame_count % 30 == 0:
+                    progress = (frame_count / total_frames * 100) if total_frames > 0 else 0
+                    print(f"Processed {frame_count}/{total_frames} frames ({progress:.1f}%)")
+        
+        finally:
+            cap.release()
+            writer.release()
+        
+        print(f"Processed {frame_count} frames total")
+        
+        if not os.path.exists(output_video_path) or os.path.getsize(output_video_path) == 0:
+            print(f"ERROR: Output video not created or empty: {output_video_path}")
             return None
 
-        print(f"SUCCESS: Video processed at {video_files[0]}")
-        return video_files[0]
+        print(f"SUCCESS: Video processed at {output_video_path}")
+        print(f"{'='*60}\n")
+        return output_video_path
 
     except Exception as e:
+        print(f"\n{'!'*60}")
         print(f"ERROR in process_video_detection: {e}")
+        import traceback
+        traceback.print_exc()
+        print(f"{'!'*60}\n")
+        return None
+
+
+def _process_video_with_ffmpeg(video_path: str, output_folder: str, model) -> Optional[str]:
+    """Fallback: Process video by extracting frames, running detection, then reassembling with ffmpeg."""
+    try:
+        print("Using ffmpeg fallback method...")
+        import subprocess
+        import shutil
+        
+        # Create temp directories
+        frames_dir = os.path.join(output_folder, "frames")
+        annotated_dir = os.path.join(output_folder, "annotated")
+        os.makedirs(frames_dir, exist_ok=True)
+        os.makedirs(annotated_dir, exist_ok=True)
+        
+        # Extract frames using ffmpeg
+        print("Extracting frames...")
+        subprocess.run([
+            "ffmpeg", "-i", video_path,
+            "-qscale:v", "2",
+            os.path.join(frames_dir, "frame_%04d.jpg")
+        ], check=True, capture_output=True)
+        
+        # Get frame files
+        frame_files = sorted(glob.glob(os.path.join(frames_dir, "*.jpg")))
+        if not frame_files:
+            print("ERROR: No frames extracted")
+            return None
+        
+        print(f"Processing {len(frame_files)} frames...")
+        
+        # Process each frame
+        for i, frame_path in enumerate(frame_files, 1):
+            frame = cv2.imread(frame_path)
+            if frame is None:
+                continue
+            
+            results = model.predict(source=frame, show=False, save=False, verbose=False)
+            if results and len(results) > 0:
+                annotated_frame = results[0].plot()
+            else:
+                annotated_frame = frame
+            
+            output_frame_path = os.path.join(annotated_dir, os.path.basename(frame_path))
+            cv2.imwrite(output_frame_path, annotated_frame)
+            
+            if i % 30 == 0:
+                print(f"Processed {i}/{len(frame_files)} frames")
+        
+        # Reassemble video with ffmpeg (browser-compatible settings)
+        print("Reassembling video...")
+        output_video_path = os.path.join(output_folder, "output.mp4")
+        subprocess.run([
+            "ffmpeg", "-y",
+            "-framerate", "30",
+            "-i", os.path.join(annotated_dir, "frame_%04d.jpg"),
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-crf", "23",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            output_video_path
+        ], check=True, capture_output=True, timeout=300)
+        
+        # Cleanup temp directories
+        shutil.rmtree(frames_dir, ignore_errors=True)
+        shutil.rmtree(annotated_dir, ignore_errors=True)
+        
+        if os.path.exists(output_video_path):
+            print(f"SUCCESS: Video created with ffmpeg: {output_video_path}")
+            return output_video_path
+        else:
+            print("ERROR: ffmpeg failed to create output video")
+            return None
+            
+    except subprocess.CalledProcessError as e:
+        print(f"ERROR: ffmpeg command failed: {e}")
+        print(f"stderr: {e.stderr.decode() if e.stderr else 'N/A'}")
+        return None
+    except Exception as e:
+        print(f"ERROR in ffmpeg fallback: {e}")
         import traceback
         traceback.print_exc()
         return None
@@ -475,34 +629,51 @@ def convert_to_browser_mp4(input_path: str, output_path: str) -> bool:
     import subprocess
 
     try:
+        # Use ffmpeg with settings optimized for web playback
+        cmd = [
+            "ffmpeg",
+            "-y",  # Overwrite output
+            "-i", input_path,
+            "-c:v", "libx264",  # H.264 video codec
+            "-preset", "medium",  # Balance between speed and quality
+            "-crf", "23",  # Quality (lower = better, 18-28 is good)
+            "-c:a", "aac",  # AAC audio codec
+            "-b:a", "128k",  # Audio bitrate
+            "-movflags", "+faststart",  # Enable progressive streaming
+            "-pix_fmt", "yuv420p",  # Pixel format for compatibility
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",  # Ensure even dimensions
+            output_path,
+        ]
+        
+        print(f"Converting to browser-compatible MP4...")
         result = subprocess.run(
-            [
-                "ffmpeg",
-                "-y",
-                "-i",
-                input_path,
-                "-vcodec",
-                "libx264",
-                "-acodec",
-                "aac",
-                "-movflags",
-                "+faststart",
-                output_path,
-            ],
+            cmd,
             check=True,
             capture_output=True,
-            text=True
+            text=True,
+            timeout=300  # 5 minute timeout
         )
-        success = os.path.exists(output_path)
+        
+        success = os.path.exists(output_path) and os.path.getsize(output_path) > 0
         if success:
             print(f"SUCCESS: Video converted to browser-compatible format: {output_path}")
+            print(f"  File size: {os.path.getsize(output_path) / (1024*1024):.2f} MB")
         else:
-            print(f"ERROR: ffmpeg ran but output file not created: {output_path}")
+            print(f"ERROR: ffmpeg ran but output file not created or empty: {output_path}")
         return success
+    except subprocess.TimeoutExpired:
+        print(f"ERROR: ffmpeg conversion timed out after 5 minutes")
+        return False
     except subprocess.CalledProcessError as e:
         print(f"ERROR: ffmpeg conversion failed: {e}")
-        print(f"  stderr: {e.stderr}")
+        if e.stderr:
+            print(f"  stderr: {e.stderr}")
+        return False
+    except FileNotFoundError:
+        print(f"ERROR: ffmpeg not found. Install with: winget install ffmpeg")
         return False
     except Exception as e:
         print(f"ERROR in convert_to_browser_mp4: {e}")
+        import traceback
+        traceback.print_exc()
         return False

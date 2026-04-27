@@ -7,7 +7,3 @@ pillow
 python-dotenv
 plotly
 reportlab
-TTS; python_version < "3.12"
-piper-tts
-pyttsx3
-argostranslate

@@ -30,8 +30,6 @@ from .risk_timeline import (
     escalation_phrase,
     summarize,
 )
-from .voice_instructor import VoiceInstructorError, build_spoken_text, get_voice_instructor
-from .translator import TranslationError, translate_text
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -135,9 +133,6 @@ def _get_plotly_js() -> str:
 # In-memory is sufficient for a single-process demo; it is deterministic and avoids disk DB.
 REPORT_STORE = {}
 
-# Store per-request voice payloads (avoid long query strings; no reprocessing).
-VOICE_STORE = {}
-
 
 def _store_report_data(*, payload: dict) -> str:
     token = uuid.uuid4().hex
@@ -147,19 +142,6 @@ def _store_report_data(*, payload: dict) -> str:
 
 def _get_report_payload(token: str) -> Optional[dict]:
     item = REPORT_STORE.get(token)
-    if not item:
-        return None
-    return item.get("payload")
-
-
-def _store_voice_payload(*, payload: dict) -> str:
-    token = uuid.uuid4().hex
-    VOICE_STORE[token] = {"payload": payload, "ts": time.time()}
-    return token
-
-
-def _get_voice_payload(token: str) -> Optional[dict]:
-    item = VOICE_STORE.get(token)
     if not item:
         return None
     return item.get("payload")
@@ -187,16 +169,11 @@ def create_app() -> Flask:
 
     app.secret_key = os.environ.get("VISIONARMOR_SECRET_KEY", "visionarmor-dev")
 
-    _SUPPORTED_VOICE_LANGS = {"en", "hi"}
     _STATIC_VERSION = (os.environ.get("VISIONARMOR_STATIC_VERSION") or str(int(time.time()))).strip() or str(int(time.time()))
 
     @app.context_processor
-    def inject_voice_defaults():
-        # Default voice language for UI (can be overridden per request with ?lang=...)
-        default_lang = (os.environ.get("VISIONARMOR_VOICE_LANG", "en") or "en").strip().lower()
-        if default_lang not in _SUPPORTED_VOICE_LANGS:
-            default_lang = "en"
-        return {"default_voice_lang": default_lang, "static_version": _STATIC_VERSION}
+    def inject_defaults():
+        return {"static_version": _STATIC_VERSION}
 
     @app.get("/plotly.js")
     def plotly_js():
@@ -204,95 +181,6 @@ def create_app() -> Flask:
         if not js:
             return Response("// Plotly not installed. Run: pip install plotly\n", mimetype="application/javascript", status=404)
         return Response(js, mimetype="application/javascript")
-
-    @app.get("/voice/instruction")
-    def voice_instruction():
-        """Return a WAV file containing the spoken safety instruction.
-
-        Sources:
-          - token=<uuid>: image/video result payload stored server-side
-          - mode=live: derive from current live camera state
-
-        Only speaks when overall_status is Warning or Critical.
-        """
-
-        mode = (request.args.get("mode") or "").strip().lower()
-        token = (request.args.get("token") or "").strip()
-        lang = (request.args.get("lang") or os.environ.get("VISIONARMOR_VOICE_LANG", "en") or "en").strip().lower()
-        if lang not in _SUPPORTED_VOICE_LANGS:
-            return Response("Unsupported language. Use lang=en or lang=hi.", status=400)
-
-        overall_status = "Safe"
-        explanation = ""
-        training_feedback = ""
-
-        if token:
-            payload = _get_voice_payload(token)
-            if not payload:
-                return Response("Voice payload not found.", status=404)
-            overall_status = str(payload.get("overall_status") or "Safe")
-            explanation = str(payload.get("explanation") or "")
-            training_feedback = str(payload.get("training_feedback") or "")
-        elif mode == "live":
-            overall_status = str(camera_manager.state.last_overall or "Safe")
-            explanation = str(camera_manager.state.last_explanation or "")
-
-            # Risk-escalation voice phrase (only on upward transitions).
-            prev_status = LIVE_RISK_TIMELINE.previous_status()
-
-            # Derive coaching text from the current canonical safety_result.
-            safety_result = build_safety_result(
-                overall_status=overall_status,
-                workers=camera_manager.state.last_workers or [],
-                raw_counts=(camera_manager.state.last_meta or {}).get("raw_counts")
-                or (camera_manager.state.last_meta or {}).get("detections")
-                or {},
-            )
-            training_feedback = " ".join(
-                [str(x).strip() for x in (compute_analytics(safety_result).get("recommended_actions") or []) if str(x).strip()]
-            )
-        else:
-            return Response("Missing token or mode=live.", status=400)
-
-        spoken = build_spoken_text(
-            overall_status=overall_status,
-            explanation=explanation,
-            training_feedback=training_feedback,
-        )
-        if not spoken:
-            return Response(status=204)
-
-        if mode == "live":
-            # Auto-escalation voice guidance only for Critical onset.
-            if str(overall_status) == "Critical":
-                spoken = escalation_phrase(prev_status, overall_status) + spoken
-
-        # Optional offline translation before TTS.
-        # Note: translation requires local .argosmodel packages under models/translate/.
-        if lang and lang != "en":
-            try:
-                spoken = translate_text(spoken, target_lang=lang, source_lang="en")
-            except TranslationError as e:
-                return Response(str(e), status=503)
-            except Exception:
-                return Response("Failed to translate instruction text.", status=500)
-
-        try:
-            wav_bytes = get_voice_instructor().text_to_wav_bytes(spoken)
-        except VoiceInstructorError as e:
-            return Response(str(e), status=503)
-        except Exception:
-            return Response("Failed to synthesize voice instruction.", status=500)
-
-        return Response(
-            wav_bytes,
-            mimetype="audio/wav",
-            headers={
-                # avoid caching dynamic audio across different incidents
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-            },
-        )
 
     def _video_duration_seconds(path: str) -> float:
         try:
@@ -417,14 +305,6 @@ def create_app() -> Flask:
         )
 
         voice_token = None
-        if status in {"Warning", "Critical"}:
-            voice_token = _store_voice_payload(
-                payload={
-                    "overall_status": status,
-                    "explanation": explanation,
-                    "training_feedback": training_feedback,
-                }
-            )
 
         risk_timeline_points = build_image_timeline(status)
 
@@ -493,19 +373,31 @@ def create_app() -> Flask:
         out_path = os.path.join(OUTPUT_DIR, out_name)
 
         # Convert to browser-playable MP4 (H.264/AAC).
-        detector.convert_to_browser_mp4(processed_path, out_path)
+        print(f"\n[VIDEO CONVERSION] Converting {processed_path} -> {out_path}")
+        conversion_success = detector.convert_to_browser_mp4(processed_path, out_path)
 
-        if not os.path.exists(out_path):
-            # If conversion fails, copy the raw output into OUTPUT_DIR and serve that.
-            raw_ext = os.path.splitext(processed_path)[1].lower() or ".avi"
+        if not conversion_success or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+            print(f"[VIDEO CONVERSION WARNING] Browser conversion failed. Attempting fallback...")
+            
+            # If conversion fails, try to copy and warn user
+            raw_ext = os.path.splitext(processed_path)[1].lower() or ".mp4"
             out_name = f"processed_{ts}{raw_ext}"
             out_path = os.path.join(OUTPUT_DIR, out_name)
+            
             try:
-                with open(processed_path, "rb") as src, open(out_path, "wb") as dst:
-                    dst.write(src.read())
-            except Exception:
-                flash("Failed to prepare processed video for download.")
+                import shutil
+                shutil.copy2(processed_path, out_path)
+                print(f"[VIDEO CONVERSION WARNING] Raw video copied: {out_path}")
+                
+                # If it's not MP4, flash a warning
+                if not out_name.endswith('.mp4'):
+                    flash(f"Warning: Video may not play in browser (ffmpeg not available). Download to view.", "warning")
+            except Exception as e:
+                print(f"[VIDEO CONVERSION ERROR] Failed to copy raw video: {e}")
+                flash("Failed to prepare processed video. Please check terminal for details.")
                 return redirect(url_for("video_page"))
+        
+        print(f"[VIDEO CONVERSION SUCCESS] Final output: {out_path} ({os.path.getsize(out_path) / (1024*1024):.2f} MB)")
 
         overall = snapshot.get("overall", "Safe")
         workers = snapshot.get("workers", [])
@@ -535,14 +427,6 @@ def create_app() -> Flask:
         risk_timeline_points = build_video_timeline(overall, duration_seconds=video_dur)
 
         voice_token = None
-        if overall in {"Warning", "Critical"}:
-            voice_token = _store_voice_payload(
-                payload={
-                    "overall_status": overall,
-                    "explanation": incident_explanation,
-                    "training_feedback": training_feedback,
-                }
-            )
 
         snapshot_artifact_path = None
         try:
@@ -734,7 +618,24 @@ def create_app() -> Flask:
 
     @app.get("/outputs/<path:filename>")
     def outputs_file(filename: str):
-        # Serve processed outputs from visionarmor/outputs
-        return send_from_directory(OUTPUT_DIR, filename, as_attachment=False)
+        """Serve processed outputs with proper MIME types for browser compatibility."""
+        import mimetypes
+        
+        # Ensure proper MIME type for videos
+        if filename.lower().endswith('.mp4'):
+            mimetype = 'video/mp4'
+        elif filename.lower().endswith('.avi'):
+            mimetype = 'video/x-msvideo'
+        elif filename.lower().endswith('.mov'):
+            mimetype = 'video/quicktime'
+        else:
+            mimetype = mimetypes.guess_type(filename)[0]
+        
+        return send_from_directory(
+            OUTPUT_DIR, 
+            filename, 
+            as_attachment=False,
+            mimetype=mimetype
+        )
 
     return app
